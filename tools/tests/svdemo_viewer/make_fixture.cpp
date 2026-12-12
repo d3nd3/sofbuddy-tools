@@ -100,6 +100,16 @@ int main(int argc, char** argv) {
     event.text = "fixture mark";
     svdemo::WriteEvent(file, event);
 
+    // Packet side-channel chunk (type 6): the state viewer must skip it.
+    svdemo::PacketFrame pkt;
+    pkt.frame = 1;
+    pkt.time_ms = 100;
+    pkt.slot = 0;
+    pkt.flags = svdemo::kPacketFlagHasReliable;
+    pkt.rel = {14, 33, 0, 0, 0};
+    pkt.unrel = {23, 1, 2, 3};
+    svdemo::WritePacketFrame(file, pkt);
+
     svdemo::EndInfo end;
     end.first_frame = 0;
     end.last_frame = 2;

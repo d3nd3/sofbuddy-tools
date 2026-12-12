@@ -37,6 +37,7 @@ assert.equal(demo.events.length, 1);
 assert.equal(demo.events[0].text, "fixture mark");
 assert.equal(demo.events[0].timeMs, 100);
 
+assert.equal(Svdemo.END_REASON[6], "idle");
 assert.equal(demo.end.reason, 0);
 assert.equal(demo.end.firstFrame, 0);
 assert.equal(demo.end.lastFrame, 2);

@@ -54,6 +54,7 @@
     3: "size cap",
     4: "shutdown",
     5: "error",
+    6: "idle",
   };
 
   // player_state_t->stats[] indexes (SoF q_sh_interface.h)
