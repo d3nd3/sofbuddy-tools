@@ -1,3 +1,4 @@
+import { bytesToText } from "../bytes";
 import {
   BSPVERSION,
   DEDGE_SIZE,
@@ -39,9 +40,7 @@ export function parseBsp(buffer: ArrayBuffer): BspFile {
   const ent = lumps[Lump.ENTITIES];
   const entityBytes = new Uint8Array(buffer, ent.offset, ent.length);
   const nul = entityBytes.indexOf(0);
-  const entityString = new TextDecoder("utf-8", { fatal: false }).decode(
-    entityBytes.subarray(0, nul >= 0 ? nul : entityBytes.length)
-  );
+  const entityString = bytesToText(entityBytes.subarray(0, nul >= 0 ? nul : entityBytes.length));
 
   return { buffer, lumps, entityString };
 }

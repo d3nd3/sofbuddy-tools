@@ -12,6 +12,16 @@
           <h1 class="sidebar-title">SoF Buddy Tools</h1>
           <p class="hint sidebar-tagline">BSP v46 — <code>.bsp</code> on Map; entity <code>.txt</code> / clipboard / BSP lump on Entities.</p>
         </div>
+        <section id="server-panel" class="server-panel" hidden>
+          <h2 id="server-title" class="subh"></h2>
+          <div class="row">
+            <button id="server-save" type="button" class="btn primary" disabled>Save to server</button>
+            <button id="server-reset" type="button" class="btn" disabled title="Go back to the entities this map had before it was edited">
+              Undo all changes
+            </button>
+          </div>
+          <p id="server-note" class="hint small"></p>
+        </section>
         <nav class="sidebar-tabs" role="tablist" aria-label="Sidebar pages">
           <button
             type="button"

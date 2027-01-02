@@ -1,4 +1,5 @@
-import { strToU8, zipSync } from "fflate";
+import { zipSync } from "fflate";
+import { textToBytes } from "./bytes";
 
 /** Bundled repo files live here so Vite can import them. Exported zips use `<profile>/<mapRel>.txt` at repo root. */
 export const ENTITY_PROFILES_DIR = "entity-profiles";
@@ -95,5 +96,5 @@ export function buildProfileMapEntityZip(profileSlug: string, mapRel: string, en
   const p = sanitizeProfileSlug(profileSlug);
   const mr = sanitizeMapRelPath(mapRel);
   const normalized = entityText.replace(/\r?\n/g, "\r\n");
-  return zipSync({ [`${p}/${mr}.txt`]: strToU8(normalized) });
+  return zipSync({ [`${p}/${mr}.txt`]: textToBytes(normalized) });
 }

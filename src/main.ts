@@ -12,7 +12,9 @@ import {
   serializeEntityString,
   setPair,
 } from "./entities";
+import { bytesToText, textToBytes } from "./bytes";
 import { quakeToThree, threeToQuake } from "./coords";
+import { fetchServerBsp, fetchServerMap, saveServerMap, serverSession, type ServerMap } from "./serverSession";
 import { PLAYER_SPAWN_HULL_QUAKE, quakeAabbToThreeBox } from "./playerHull";
 import {
   buildSpawnflagsEditor,
@@ -161,7 +163,12 @@ let refreshRecentMapsUi: () => void = () => {};
 let bspName = "map";
 /** Map file id for profile paths, e.g. `dm/iraq_small` from `dm/iraq_small.zip`. */
 let mapEntityRel = "map";
+/** Called after every edit. */
 function scheduleProfileFileSync() {
+  if (serverSession) {
+    updateServerSaveUi();
+    return;
+  }
   scheduleProfileEntityFileSync({ getBlocks: () => entityBlocks, mapEntityRel });
 }
 
@@ -1233,6 +1240,7 @@ function loadEntText(text: string, statusMsg?: string) {
  * Prod / preview: `import.meta.glob` bundle only.
  */
 async function tryLoadProfileMapEntities() {
+  if (serverSession) return;
   const slug = getCurrentProfileSlug();
   if (!slug || !mapEntityRel) {
     refreshProfileExportHints();
@@ -1287,6 +1295,119 @@ async function loadEntFromClipboard() {
   }
 }
 
+async function loadEntFile(file: File) {
+  const text = bytesToText(new Uint8Array(await file.arrayBuffer()));
+  try {
+    loadEntText(text);
+  } catch (e) {
+    setStatus(`${file.name}: ${e instanceof Error ? e.message : String(e)}`, true);
+  }
+}
+
+/** Entities as the server has them, to tell if there is something to save. */
+let serverText = "";
+let serverBusy = false;
+let serverSetIsNew = false;
+
+function updateServerSaveUi() {
+  const changed = serializeEntityString(entityBlocks) !== serverText;
+  ($("#server-save") as HTMLButtonElement).disabled = serverBusy || !changed;
+  ($("#server-save") as HTMLButtonElement).textContent = changed ? "Save to server" : "Saved";
+  return changed;
+}
+
+function showServerMap(state: ServerMap, message: string) {
+  serverText = serializeEntityString(entityBlocks);
+  serverSetIsNew = state.new_set;
+  ($("#server-reset") as HTMLButtonElement).disabled = serverBusy || !state.changed;
+  $("#server-note").textContent = [
+    state.new_set
+      ? `Saving puts this map in the entity set “${state.set}” and makes the server use that set from its next start.`
+      : `Saving puts this map in the entity set “${state.set}”, which this server uses.`,
+    ...state.notes,
+  ].join(" ");
+  updateServerSaveUi();
+  setStatus(message);
+}
+
+async function withServer(action: () => Promise<void>) {
+  serverBusy = true;
+  ($("#server-reset") as HTMLButtonElement).disabled = true;
+  updateServerSaveUi();
+  try {
+    await action();
+  } catch (e) {
+    setStatus(e instanceof Error ? e.message : String(e), true);
+  } finally {
+    serverBusy = false;
+    updateServerSaveUi();
+  }
+}
+
+/** Start where a player would, if the map has a start point. */
+function lookFromPlayerStart() {
+  const start =
+    entityBlocks.find((b) => getPair(b, "classname") === "info_player_deathmatch") ??
+    entityBlocks.find((b) => isInfoPlayer(getPair(b, "classname") ?? ""));
+  const origin = start && parseOrigin(getPair(start, "origin") ?? "");
+  if (!origin) return;
+  camera.position.copy(quakeToThree(origin[0], origin[1], origin[2] + 22));
+  lookPitch = 0;
+  lookYaw = (((parseYawDegrees(start) ?? 0) - 90) * Math.PI) / 180;
+  syncCameraLook();
+}
+
+async function loadServerSession(server: string, map: string) {
+  setStatus(`Loading ${map} from ${server}…`);
+  const [bsp, state] = await Promise.all([fetchServerBsp(), fetchServerMap()]);
+  loadBspBuffer(bsp, map.split("/").pop()!, { mapEntityRel: map });
+  if (state.text !== null) loadEntText(state.text);
+  undoStack = [];
+  updateUndoRedoUi();
+  lookFromPlayerStart();
+  serverBusy = false;
+  showServerMap(
+    state,
+    `${map}: ${entityBlocks.length} entities, ${state.text === null ? "unchanged from the map file" : "as changed on this server"}`,
+  );
+}
+
+function initServerSession(server: string, map: string) {
+  document.body.classList.add("server-session");
+  document.title = `${map} — ${server}`;
+  showSidebarPanel("entities");
+  $("#server-panel").hidden = false;
+  $("#server-title").textContent = `${map} on ${server}`;
+  $("#server-save").addEventListener("click", () =>
+    withServer(async () => {
+      const text = serializeEntityString(entityBlocks);
+      const needsRestart = serverSetIsNew;
+      const state = await saveServerMap(text);
+      serverBusy = false;
+      showServerMap(
+        state,
+        needsRestart ? "Saved. Restart the server to use it." : "Saved. Used when the server loads this map again.",
+      );
+      // edits made while it was saving are not on the server yet
+      serverText = text;
+    }),
+  );
+  $("#server-reset").addEventListener("click", () => {
+    if (!confirm(`Undo every saved change to ${map} on ${server}?`)) return;
+    void withServer(async () => {
+      const state = await saveServerMap(null);
+      loadEntText(state.text ?? internalEntityText);
+      serverBusy = false;
+      showServerMap(state, "All changes to this map are undone on the server.");
+    });
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (updateServerSaveUi()) e.preventDefault();
+  });
+  updateServerSaveUi();
+  void withServer(() => loadServerSession(server, map));
+}
+
 function loadInternalEntities() {
   if (!internalEntityText.trim()) {
     setStatus("No BSP internal entities loaded yet", true);
@@ -1298,7 +1419,7 @@ function loadInternalEntities() {
 
 function exportEnt() {
   const text = serializeEntityString(entityBlocks);
-  const slug = getCurrentProfileSlug();
+  const slug = serverSession ? null : getCurrentProfileSlug();
   if (slug) {
     const p = sanitizeProfileSlug(slug);
     const mr = sanitizeMapRelPath(mapEntityRel);
@@ -1311,7 +1432,7 @@ function exportEnt() {
     URL.revokeObjectURL(a.href);
     setStatus(`Exported zip — unpack at repo root → ${p}/${mr}.txt`);
   } else {
-    const blob = new Blob([text], { type: "text/plain" });
+    const blob = new Blob([textToBytes(text)], { type: "text/plain" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${bspName}_ent.txt`;
@@ -1987,7 +2108,9 @@ function initUI() {
   $("#redo-btn").addEventListener("click", () => redoEntityEdit());
   updateUndoRedoUi();
 
-  if (autoloadEl.checked) {
+  if (serverSession) {
+    initServerSession(serverSession.server, serverSession.map);
+  } else if (autoloadEl.checked) {
     const last = getLastZipRel();
     if (last) void loadSof1mapsZipRel(last).catch(() => void loadBspFromSof1maps());
     else void loadBspFromSof1maps();
@@ -2003,7 +2126,7 @@ function initUI() {
     const f = (e.target as HTMLInputElement).files?.[0];
     if (!f) return;
     bspName = f.name.replace(/\.txt$/i, "") || "map";
-    f.text().then(loadEntText);
+    void loadEntFile(f);
   });
 
   $("#ent-clipboard").addEventListener("click", () => void loadEntFromClipboard());
@@ -2063,10 +2186,10 @@ function initUI() {
     drop.classList.remove("drag");
     const file = e.dataTransfer?.files[0];
     if (!file) return;
-    if (file.name.toLowerCase().endsWith(".bsp")) file.arrayBuffer().then((buf) => loadBspBuffer(buf, file.name));
+    if (!serverSession && file.name.toLowerCase().endsWith(".bsp")) file.arrayBuffer().then((buf) => loadBspBuffer(buf, file.name));
     else if (file.name.toLowerCase().endsWith(".txt")) {
       bspName = file.name.replace(/\.txt$/i, "") || "map";
-      file.text().then(loadEntText);
+      void loadEntFile(file);
     }
   });
 }

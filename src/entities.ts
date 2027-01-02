@@ -38,8 +38,9 @@ export function parseEntityString(s: string): EntityBlock[] {
   return blocks;
 }
 
+/** SoF has no way to write a quote or a line break inside a string; `\n` in a message is two plain characters. */
 function esc(v: string): string {
-  return v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return v.replace(/"/g, "'").replace(/[\r\n]+/g, " ");
 }
 
 export function serializeEntityString(blocks: EntityBlock[]): string {
@@ -74,7 +75,7 @@ export function parseOrigin(s: string): [number, number, number] | null {
 }
 
 export function formatOrigin(x: number, y: number, z: number): string {
-  return `${x} ${y} ${z}`;
+  return [x, y, z].map((n) => String(Math.round(n * 1000) / 1000 || 0)).join(" ");
 }
 
 /** Yaw in degrees: `angle` key, else yaw from `angles` (`pitch yaw roll`). */

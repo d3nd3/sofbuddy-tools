@@ -1156,3 +1156,20 @@ label.inline {
   font: inherit;
   font-size: 0.85rem;
 }
+
+/* One map of a game server: nothing to pick from GitHub and no profiles. */
+.server-panel {
+  padding: 8px 12px;
+}
+.server-panel .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.server-panel[hidden],
+.server-session #sidebar-tab-map,
+.server-session #sidebar-tab-profiles,
+.server-session #entities-export-hint,
+.server-session .sidebar-replay,
+.server-session .sidebar-tagline {
+  display: none;
+}
